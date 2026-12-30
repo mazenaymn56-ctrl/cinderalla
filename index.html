@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>هابي كريسماس يا سندريلا</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700;800&display=swap" rel="stylesheet">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #07050c;
+      font-family: 'Cairo', sans-serif;
+      color: #fff;
+    }
+
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+    }
+
+    .message-container {
+      position: fixed;
+      bottom: 4.5vh;
+      left: 0;
+      right: 0;
+      z-index: 5;
+      text-align: center;
+      padding: 0 16px;
+      pointer-events: none;
+    }
+
+    .message {
+      display: inline-block;
+      font-size: clamp(1.7rem, 4.8vw, 2.8rem);
+      font-weight: 800;
+      color: #ffffff;
+      text-shadow:
+        0 2px 12px rgba(0, 0, 0, 0.9),
+        0 0 18px rgba(255, 46, 76, 0.85),
+        0 0 34px rgba(255, 215, 0, 0.55);
+      animation: textGlow 3.6s ease-in-out infinite alternate;
+    }
+
+    .part-intro,
+    .part-name {
+      display: inline-block;
+      opacity: 0;
+      transform: translateY(18px) scale(0.96);
+      filter: blur(6px);
+    }
+
+    .part-intro {
+      transition: opacity 1.4s ease, transform 1.4s cubic-bezier(0.22, 1, 0.36, 1), filter 1.4s ease;
+    }
+
+    /* ظهور أبطأ وتدريجي لكلمة سندريلا */
+    .part-name {
+      margin-right: 8px;
+      transition: opacity 2.8s ease, transform 2.8s cubic-bezier(0.16, 1, 0.3, 1), filter 2.8s ease;
+    }
+
+    .message-container.visible .part-intro {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      filter: blur(0);
+    }
+
+    .message-container.name-visible .part-name {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      filter: blur(0);
+    }
+
+    @keyframes textGlow {
+      from { transform: scale(1); }
+      to { transform: scale(1.025); }
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="scene"></canvas>
+
+  <div class="message-container" id="messageContainer">
+    <h1 class="message">
+      <span class="part-intro">هابي كريسماس يا</span>
+      <span class="part-name">سندريلا 🎄❤️</span>
+    </h1>
+  </div>
+
+  <!-- أغنية Last Christmas -->
+  <audio id="song" autoplay loop playsinline preload="auto">
+    <source src="last-christmas.mp3" type="audio/mpeg" />
+  </audio>
+
+  <script>
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d');
+    const messageContainer = document.getElementById('messageContainer');
+    const TAU = Math.PI * 2;
+    const rand = (min, max) => Math.random() * (max - min) + min;
+
+    function randGaussian(mean = 0.5, stdDev = 0.13) {
+      let u = 0, v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      const z = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+      return Math.max(0.02, Math.min(0.98, mean + z * stdDev));
+    }
+
+    let W = 0, H = 0;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    resize();
+    window.addEventListener('resize', resize);
+
+    // النجوم
+    const stars = Array.from({ length: 95 }, () => ({
+      x: Math.random(),
+      y: Math.random() * 0.68,
+      r: rand(0.5, 1.5),
+      p: rand(0, TAU),
+      s: rand(0.35, 1.1)
+    }));
+
+    // الثلج: يبدأ من اللحظة اللي الشجرة تطلع فيها ومتركز عندها
+    const snow = Array.from({ length: 240 }, (_, idx) => {
+      const nearTree = idx < 180;
+      return {
+        nearTree,
+        x: nearTree ? randGaussian(0.5, 0.13) : Math.random(),
+        y: rand(-0.18, 0.08),
+        r: nearTree ? rand(1.1, 3.3) : rand(0.7, 2.1),
+        vy: nearTree ? rand(15, 34) : rand(10, 22),
+        p: rand(0, TAU),
+        drift: nearTree ? rand(4, 12) : rand(8, 18)
+      };
+    });
+
+    const leaves = [];
+    const ornaments = [];
+    const garland = [];
+
+    // 1) قلب داخلي كثيف
+    for (let i = 0; i < 650; i++) {
+      const t = Math.pow(Math.random(), 0.78);
+      const radius = t * rand(0.05, 0.72);
+      const angle = rand(0, TAU);
+      leaves.push({
+        radius,
+        angle,
+        y: t,
+        size: rand(3.5, 6.8),
+        shade: rand(0.35, 0.7),
+        g: Math.floor(rand(60, 110)),
+        spawnOrder: t * 0.88,
+        isCore: true
+      });
+    }
+
+    // 2) فروع خارجية كثيفة
+    for (let i = 0; i < 1750; i++) {
+      const t = Math.pow(Math.random(), 0.72);
+      const tier = Math.sin(t * Math.PI * 11) * 0.085 * t;
+      const radius = Math.max(0.02, t + tier + rand(-0.11, 0.07));
+      const angle = rand(0, TAU);
+      leaves.push({
+        radius,
+        angle,
+        y: t,
+        size: rand(2.5, 4.9),
+        shade: rand(0.5, 1.0),
+        g: Math.floor(rand(90, 155)),
+        spawnOrder: t * 0.9,
+        isCore: false
+      });
+    }
+
+    // 3) كرات زينة ملونة
+    const ornColors = ['#ff2e4c', '#ffd166', '#ff4d6d', '#ffe8a3', '#66d9ff', '#ffffff'];
+    for (let i = 0; i < 115; i++) {
+      const t = rand(0.1, 0.97);
+      const radius = t * rand(0.55, 1.02);
+      const angle = rand(0, TAU);
+      const color = ornColors[Math.floor(Math.random() * ornColors.length)];
+      ornaments.push({
+        radius,
+        angle,
+        y: t,
+        size: rand(3.2, 6.2),
+        color,
+        p: rand(0, TAU),
+        spawnOrder: t * 0.9
+      });
+    }
+
+    // 4) نقاط إضاءة ذهبية وحمراء خفيفة على الشجرة
+    const GARLAND_POINTS = 260;
+    for (let i = 0; i < GARLAND_POINTS; i++) {
+      const t = i / (GARLAND_POINTS - 1);
+      const angle = t * TAU * 5.5;
+      const radius = t * 1.0 + 0.02;
+      const isRed = i % 3 !== 0;
+      garland.push({
+        radius,
+        angle,
+        y: t,
+        color: isRed ? '#ff2a4b' : '#ffd875',
+        size: isRed ? 3.5 : 2.9,
+        p: i * 0.2,
+        spawnOrder: t * 0.9
+      });
+    }
+
+    function project(radius, angle, y, rot, treeH, treeW, cx, topY) {
+      const a = angle + rot;
+      const x3d = Math.sin(a) * radius * treeW;
+      const z3d = Math.cos(a) * radius;
+      const perspective = 1 / (1 - z3d * 0.26);
+      return {
+        x: cx + x3d * perspective,
+        y: topY + y * treeH + z3d * 10 * radius,
+        z: z3d,
+        scale: perspective
+      };
+    }
+
+    let last = performance.now();
+    let time = 0;
+    let messageShown = false;
+    let nameShown = false;
+    let messageShownAt = null;
+    let snowFade = 0;
+    const BUILD_DURATION = 4.2;
+
+    function drawBackground() {
+      const bg = ctx.createRadialGradient(W * 0.5, H * 0.36, 40, W * 0.5, H * 0.45, Math.max(W, H) * 0.78);
+      bg.addColorStop(0, '#2a1d28');
+      bg.addColorStop(0.45, '#130e1c');
+      bg.addColorStop(1, '#06040a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      const floor = ctx.createRadialGradient(W * 0.5, H * 0.79, 10, W * 0.5, H * 0.79, Math.min(W, H) * 0.42);
+      floor.addColorStop(0, 'rgba(255, 190, 130, 0.16)');
+      floor.addColorStop(0.55, 'rgba(130, 80, 95, 0.08)');
+      floor.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = floor;
+      ctx.fillRect(0, H * 0.55, W, H * 0.45);
+    }
+
+    function drawStars() {
+      for (const s of stars) {
+        const twinkle = 0.45 + 0.55 * Math.sin(time * s.s + s.p);
+        ctx.beginPath();
+        ctx.arc(s.x * W, s.y * H, s.r, 0, TAU);
+        ctx.fillStyle = `rgba(255, 250, 235, ${twinkle * 0.85})`;
+        ctx.fill();
+      }
+    }
+
+    function drawTrunk(cx, baseY, treeH, rot, buildProgress) {
+      const trunkPop = Math.max(0, Math.min(1, (buildProgress - 0.90) / 0.10));
+      if (trunkPop <= 0) return;
+
+      const eased = trunkPop * trunkPop * (3 - 2 * trunkPop);
+      const trunkW = Math.max(26, treeH * 0.13);
+      const trunkH = Math.max(46, treeH * 0.15) * eased;
+      const shift = Math.sin(rot) * 3;
+
+      ctx.save();
+      ctx.globalAlpha = eased;
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(cx + shift, baseY + trunkH - 2, trunkW * 0.95, 9, 0, 0, TAU);
+      ctx.fill();
+
+      const grad = ctx.createLinearGradient(cx - trunkW / 2, 0, cx + trunkW / 2, 0);
+      grad.addColorStop(0, '#3a1d0c');
+      grad.addColorStop(0.35, '#7a4423');
+      grad.addColorStop(0.68, '#5a2f15');
+      grad.addColorStop(1, '#2b1407');
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(cx - trunkW / 2 + shift, baseY - 6, trunkW, trunkH, 8);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(35, 16, 6, 0.45)';
+      ctx.lineWidth = 2;
+      for (let i = -1; i <= 1; i++) {
+        const lx = cx + shift + i * (trunkW * 0.24) + Math.cos(rot) * 1.5;
+        ctx.beginPath();
+        ctx.moveTo(lx, baseY + 2);
+        ctx.lineTo(lx, baseY + trunkH - 6);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // شريط أحمر يظهر ببطء بعد ظهور جملة "هابي كريسماس يا سندريلا" مع لمعة توضح إنه بيلف
+    function drawRedRibbon(cx, topY, treeH, treeW, rot) {
+      if (messageShownAt === null) return;
+
+      const elapsedAfterText = time - messageShownAt;
+      const ribbonProgress = Math.max(0, Math.min(1, elapsedAfterText / 5.5));
+      if (ribbonProgress <= 0) return;
+
+      const steps = 200;
+      const maxStep = Math.floor(steps * ribbonProgress);
+      if (maxStep < 2) return;
+
+      const segments = [];
+      for (let i = 0; i < maxStep; i++) {
+        const t = i / (steps - 1);
+        const angle = t * TAU * 4.5;
+        const radius = 0.06 + t * 1.01;
+        const p1 = project(radius, angle, t * 0.97, rot, treeH, treeW, cx, topY);
+
+        const t2 = Math.min(1, (i + 1) / (steps - 1));
+        const p2 = project(0.06 + t2 * 1.01, t2 * TAU * 4.5, t2 * 0.97, rot, treeH, treeW, cx, topY);
+
+        segments.push({ t, p1, p2, z: (p1.z + p2.z) * 0.5, scale: (p1.scale + p2.scale) * 0.5 });
+      }
+
+      segments.sort((a, b) => a.z - b.z);
+
+      const pulsePhase = (time * 0.32) % 1;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (const s of segments) {
+        const front = s.z >= 0;
+        const edgeFade = Math.min(1, (maxStep - segments.indexOf(s)) / 10);
+        const alphaScale = Math.min(1, ribbonProgress * 2.2) * Math.max(0.25, edgeFade);
+
+        ctx.strokeStyle = front
+          ? `rgba(232, 26, 62, ${0.56 * alphaScale})`
+          : `rgba(115, 6, 26, ${0.24 * alphaScale})`;
+        ctx.lineWidth = Math.max(3, (front ? 9.5 : 5.5) * s.scale);
+        ctx.beginPath();
+        ctx.moveTo(s.p1.x, s.p1.y);
+        ctx.lineTo(s.p2.x, s.p2.y);
+        ctx.stroke();
+
+        // لمعة متحركة على الشريط لإبراز اتجاه اللف
+        const dist = Math.abs(((s.t - pulsePhase + 1.5) % 1) - 0.5);
+        const sheen = Math.max(0, 1 - dist * 11);
+        if (front && sheen > 0.05) {
+          ctx.shadowBlur = 12;
+          ctx.shadowColor = 'rgba(255, 225, 150, 0.9)';
+          ctx.strokeStyle = `rgba(255, 232, 175, ${0.75 * sheen * alphaScale})`;
+          ctx.lineWidth = Math.max(2, 4.2 * s.scale);
+          ctx.beginPath();
+          ctx.moveTo(s.p1.x, s.p1.y);
+          ctx.lineTo(s.p2.x, s.p2.y);
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawStarTop(cx, topY, buildProgress) {
+      const sScale = Math.max(0, Math.min(1, buildProgress / 0.22));
+      if (sScale <= 0) return;
+
+      const glow = ctx.createRadialGradient(cx, topY - 4, 2, cx, topY - 4, 40 * sScale);
+      glow.addColorStop(0, 'rgba(255, 255, 210, 1)');
+      glow.addColorStop(0.3, 'rgba(255, 215, 90, 0.75)');
+      glow.addColorStop(1, 'rgba(255, 170, 40, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, topY - 4, 40 * sScale, 0, TAU);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(cx, topY - 4);
+      ctx.scale(sScale, sScale);
+      ctx.rotate(time * 0.45);
+      ctx.fillStyle = '#fff3b0';
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? 18 : 8;
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawTree() {
+      const buildProgress = Math.min(1, time / BUILD_DURATION);
+      if (buildProgress >= 1 && !messageShown) {
+        messageShown = true;
+        messageShownAt = time;
+        messageContainer.classList.add('visible');
+        setTimeout(() => {
+          if (!nameShown) {
+            nameShown = true;
+            messageContainer.classList.add('name-visible');
+          }
+        }, 700);
+      }
+
+      const treeH = Math.min(H * 0.52, 430);
+      const treeW = treeH * 0.44;
+      const cx = W * 0.5;
+      const topY = H * 0.11;
+      const rot = time * 0.62;
+
+      drawTrunk(cx, topY + treeH, treeH, rot, buildProgress);
+
+      const drawList = [];
+
+      for (const p of leaves) {
+        if (buildProgress < p.spawnOrder) continue;
+        const localPop = Math.min(1, (buildProgress - p.spawnOrder) / 0.16);
+        const pr = project(p.radius, p.angle, p.y, rot, treeH, treeW, cx, topY);
+        const depth = Math.max(0.32, (pr.z + 1.2) / 2.2) * p.shade;
+        const g = Math.floor(p.g * depth + (p.isCore ? 8 : 22));
+        const r = Math.floor(14 * depth);
+        const b = Math.floor(20 * depth);
+        drawList.push({ ...pr, r: p.size * pr.scale * localPop, color: `rgb(${r},${g},${b})`, glow: false });
+      }
+
+      for (const p of garland) {
+        if (buildProgress < p.spawnOrder) continue;
+        const localPop = Math.min(1, (buildProgress - p.spawnOrder) / 0.14);
+        const pr = project(p.radius, p.angle, p.y, rot, treeH, treeW, cx, topY);
+        const blink = 0.82 + 0.18 * Math.sin(time * 2.1 + p.p);
+        drawList.push({ ...pr, r: p.size * pr.scale * blink * localPop, color: p.color, glow: true });
+      }
+
+      for (const p of ornaments) {
+        if (buildProgress < p.spawnOrder) continue;
+        const localPop = Math.min(1, (buildProgress - p.spawnOrder) / 0.16);
+        const pr = project(p.radius, p.angle, p.y, rot, treeH, treeW, cx, topY);
+        const blink = 0.85 + 0.15 * Math.sin(time * 1.6 + p.p);
+        drawList.push({ ...pr, r: p.size * pr.scale * blink * localPop, color: p.color, glow: true });
+      }
+
+      drawList.sort((a, b) => a.z - b.z);
+
+      for (const d of drawList) {
+        if (d.r <= 0.35) continue;
+        if (d.glow) {
+          ctx.shadowBlur = 10;
+          ctx.shadowColor = d.color;
+        } else {
+          ctx.shadowBlur = 0;
+        }
+        ctx.fillStyle = d.color;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, Math.max(1.2, d.r), 0, TAU);
+        ctx.fill();
+      }
+
+      ctx.shadowBlur = 0;
+      drawRedRibbon(cx, topY, treeH, treeW, rot);
+      drawStarTop(cx, topY, buildProgress);
+    }
+
+    function drawSnow(dt) {
+      const treeStarted = time > 0.15;
+      if (!treeStarted) return;
+
+      snowFade = Math.min(1, snowFade + dt * 0.9);
+
+      for (const f of snow) {
+        f.y += (f.vy * dt) / H;
+        f.x += (Math.sin(time * 0.7 + f.p) * f.drift * dt) / W;
+
+        if (f.y > 1.02) {
+          f.y = -0.04;
+          f.x = f.nearTree ? randGaussian(0.5, 0.13) : Math.random();
+        }
+        if (f.x > 1.02) f.x = -0.02;
+        if (f.x < -0.02) f.x = 1.02;
+
+        if (f.y < -0.02) continue;
+
+        ctx.beginPath();
+        ctx.arc(f.x * W, f.y * H, f.r, 0, TAU);
+        const baseAlpha = f.nearTree ? 0.58 + f.r * 0.14 : 0.25 + f.r * 0.1;
+        ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.95, baseAlpha) * snowFade})`;
+        ctx.fill();
+      }
+    }
+
+    function loop(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      time += dt;
+
+      drawBackground();
+      drawStars();
+      drawTree();
+      drawSnow(dt);
+
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+
+    // تشغيل تلقائي لـ Last Christmas + تشغيل عند أول لمسة لو المتصفح منع الصوت
+    const song = document.getElementById('song');
+    async function tryAutoplay() {
+      try {
+        song.muted = false;
+        await song.play();
+      } catch (e) {}
+    }
+
+    window.addEventListener('DOMContentLoaded', tryAutoplay);
+    window.addEventListener('load', tryAutoplay);
+
+    function unlockAudio() {
+      if (song.paused) tryAutoplay();
+      document.removeEventListener('click', unlockAudio);
+      document.removeEventListener('touchstart', unlockAudio);
+      document.removeEventListener('keydown', unlockAudio);
+    }
+
+    document.addEventListener('click', unlockAudio);
+    document.addEventListener('touchstart', unlockAudio, { passive: true });
+    document.addEventListener('keydown', unlockAudio);
+  </script>
+</body>
+</html>
